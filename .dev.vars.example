@@ -1,0 +1,11 @@
+# Copy this file to `.dev.vars` for local testing with `npx wrangler pages dev`
+# Do NOT commit `.dev.vars` to Git.
+
+# Option 1: Email delivery via Resend (https://resend.com — free tier available)
+RESEND_API_KEY="<your-resend-api-key>"
+CONTACT_TO_EMAIL="help@findsomehelp.com"
+CONTACT_FROM_EMAIL="findsomehelp.com <noreply@findsomehelp.com>"
+
+# Option 2: Webhook delivery (Slack, Discord, n8n, Zapier, or custom HTTPS endpoint)
+# You can enable Option 1, Option 2, or both at the same time.
+# CONTACT_WEBHOOK_URL="https://hooks.example.com/your-webhook-url"
