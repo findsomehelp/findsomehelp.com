@@ -1,5 +1,6 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
+import worker from '../src/worker.js';
 import {
   onRequestPost,
   validatePayload,
@@ -277,4 +278,35 @@ test('onRequestPost sends escaped Slack Block Kit payload to hooks.slack.com', a
     receivedAt: '2026-12-29T15:00:00.000Z'
   });
   assert.equal(sample.blocks[0].type, 'header');
+});
+
+test('worker routes /api/contact POST, rejects GET with 405, and delegates static assets', async () => {
+  const getRes = await worker.fetch(
+    new Request('https://findsomehelp.com/api/contact', { method: 'GET' }),
+    {}
+  );
+  assert.equal(getRes.status, 405);
+  assert.equal(getRes.headers.get('allow'), 'POST');
+
+  const postRes = await worker.fetch(
+    makeJsonRequest({
+      name: 'Alex',
+      email: 'alex@company.com',
+      message: 'Need a security patch review on our API.'
+    }),
+    {}
+  );
+  assert.equal(postRes.status, 503);
+
+  let assetRequested = null;
+  const assetRes = await worker.fetch(new Request('https://findsomehelp.com/'), {
+    ASSETS: {
+      fetch: async (req) => {
+        assetRequested = req.url;
+        return new Response('<html>ok</html>', { status: 200 });
+      }
+    }
+  });
+  assert.equal(assetRes.status, 200);
+  assert.equal(assetRequested, 'https://findsomehelp.com/');
 });

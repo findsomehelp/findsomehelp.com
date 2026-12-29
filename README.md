@@ -1,10 +1,10 @@
 # findsomehelp.com
 
-Static landing page + Cloudflare Pages Function for **findsomehelp.com** — a senior software engineering team focused on security patching in nearly any language.
+Static landing page + Cloudflare Worker (Static Assets) for **findsomehelp.com** — a senior software engineering team focused on security patching in nearly any language.
 
 - **Zero build step**: plain HTML, CSS, and vanilla JS in [`public/`](public/)
 - **Hardened headers**: strict Content-Security-Policy (no `unsafe-inline`), HSTS, `X-Frame-Options: DENY`, and `/.well-known/security.txt`
-- **Serverless contact endpoint**: [`functions/api/contact.js`](functions/api/contact.js) handles `POST /api/contact` with validation, honeypot spam filtering, and delivery via Resend and/or an HTTPS webhook (Slack, Discord, n8n, Zapier, etc.)
+- **Serverless contact endpoint**: [`src/worker.js`](src/worker.js) routes `POST /api/contact` to [`functions/api/contact.js`](functions/api/contact.js) with validation, honeypot spam filtering, and delivery via Slack Block Kit webhook and/or Resend email
 
 ---
 
@@ -27,13 +27,13 @@ python3 -m http.server 8080 -d public
 # Open http://localhost:8080
 ```
 
-### Preview with the Cloudflare Pages Function active
+### Preview locally with Wrangler (static site + `/api/contact`)
 
 ```bash
 cp .dev.vars.example .dev.vars
-# Edit .dev.vars with your Resend API key and/or webhook URL
+# Edit .dev.vars with your Slack webhook URL and/or Resend API key
 
-npx wrangler pages dev
+npx wrangler dev
 ```
 
 ### Run function unit tests (Node 22+, zero dependencies)
@@ -44,32 +44,33 @@ node --test tests/contact.test.mjs
 
 ---
 
-## 3. Deploy free on Cloudflare Pages
+## 3. Deploy free on Cloudflare Workers (Static Assets)
 
 ### Option A: Git-connected auto-deploys (recommended)
 
-1. Push this repository to GitHub or GitLab.
-2. In the **Cloudflare Dashboard**, go to **Workers & Pages → Create → Pages → Connect to Git**.
-3. Select the repository and use these build settings:
-   - **Framework preset**: `None`
+1. Push this repository to GitHub.
+2. In the **Cloudflare Dashboard**, go to **Workers & Pages → Create → Import a repository**.
+3. Select the repository with these settings:
    - **Build command**: *(leave blank)*
-   - **Build output directory**: `public`
-4. Click **Save and Deploy**. Cloudflare automatically detects [`functions/api/contact.js`](functions/api/contact.js).
+   - **Deploy command**: `npx wrangler deploy`
+   - **Root directory**: `/`
+4. Ensure the Worker name in Cloudflare matches `name` in [`wrangler.toml`](wrangler.toml) (`findsomehelp`).
+5. Click **Deploy**. Cloudflare serves [`public/`](public/) from the edge (including [`public/_headers`](public/_headers)) and routes `POST /api/contact` through [`src/worker.js`](src/worker.js).
 
 ### Option B: Direct deploy via Wrangler CLI
 
 ```bash
 npx wrangler login
-npx wrangler pages deploy public --project-name findsomehelp
+npx wrangler deploy
 ```
 
 ---
 
 ## 4. Connect `findsomehelp.com`
 
-1. In your Cloudflare Pages project, open **Custom domains → Set up a custom domain**.
+1. In your Cloudflare Worker, open **Settings → Domains & Routes → Add → Custom domain**.
 2. Add `findsomehelp.com` (and optionally `www.findsomehelp.com`).
-3. If your domain DNS is on Cloudflare, DNS records and SSL certificates are provisioned automatically. Otherwise, follow the CNAME instructions Cloudflare provides.
+3. If your domain DNS is on Cloudflare, DNS records and SSL certificates are provisioned automatically.
 
 ---
 
@@ -77,21 +78,21 @@ npx wrangler pages deploy public --project-name findsomehelp
 
 Even before configuring secrets, visitors can still click your direct email/phone links or use the form's pre-filled `mailto:` fallback.
 
-To deliver form submissions automatically, add environment variables in **Cloudflare Pages → Project → Settings → Environment variables** (add to both *Production* and *Preview* if desired, and mark API keys/webhook URLs as **Encrypted**):
+To deliver form submissions automatically, add environment variables in **Cloudflare Worker → Settings → Variables and Secrets** (mark API keys/webhook URLs as **Secret**):
 
-### Option 1: Email via Resend (free tier: 3,000 emails/month)
+### Option 1: Slack / Discord / custom webhook
+
+- `CONTACT_WEBHOOK_URL` — any `https://` webhook URL (Slack Incoming Webhooks get formatted Block Kit cards with `mrkdwn` escaping)
+
+### Option 2: Email via Resend (free tier: 3,000 emails/month)
 
 1. Create a free account at [resend.com](https://resend.com) and verify `findsomehelp.com`.
-2. Add these variables in Cloudflare Pages:
+2. Add these variables in Cloudflare:
    - `RESEND_API_KEY` — your Resend API key (`re_...`)
-   - `CONTACT_TO_EMAIL` — recipient address(es), comma-separated (e.g. `team@findsomehelp.com`)
+   - `CONTACT_TO_EMAIL` — recipient address(es), comma-separated (e.g. `help@findsomehelp.com`)
    - `CONTACT_FROM_EMAIL` *(optional)* — defaults to `findsomehelp.com <noreply@findsomehelp.com>`
 
-### Option 2: Slack / Discord / custom webhook
-
-- `CONTACT_WEBHOOK_URL` — any `https://` webhook URL (Slack Incoming Webhooks, Discord webhooks, n8n, Zapier, etc.)
-
-You can configure Resend, a webhook, or **both at the same time**. After saving environment variables, trigger a redeploy in Cloudflare Pages for the new secrets to take effect.
+You can configure a webhook, Resend, or **both at the same time**.
 
 ---
 
@@ -106,14 +107,16 @@ findsomehelp/
 │   ├── logo.png                   # Dark-theme transparent Find Some Help logo
 │   ├── favicon.svg                # Vector lifebuoy + terminal prompt icon
 │   ├── robots.txt
-│   ├── _headers                   # Cloudflare Pages HTTP security & caching headers
+│   ├── _headers                   # Cloudflare HTTP security & caching headers
 │   └── .well-known/
 │       └── security.txt           # RFC 9116 security contact metadata
+├── src/
+│   └── worker.js                  # Cloudflare Worker entry point (assets + /api/contact)
 ├── functions/
 │   └── api/
-│       └── contact.js             # Cloudflare Pages Function (POST /api/contact)
+│       └── contact.js             # Contact validation + Slack/Resend delivery handler
 ├── tests/
 │   └── contact.test.mjs           # Node native unit tests
-├── wrangler.toml                  # Cloudflare Pages configuration
+├── wrangler.toml                  # Cloudflare Worker + Static Assets configuration
 └── .dev.vars.example              # Local secrets template
 ```
