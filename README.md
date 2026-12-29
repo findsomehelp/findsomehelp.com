@@ -8,15 +8,13 @@ Static landing page + Cloudflare Pages Function for **findsomehelp.com** — a s
 
 ---
 
-## 1. Set your real email & phone number
+## 1. Updating contact info
 
-Before deploying, replace the placeholder contact info in two files:
+Contact details are currently set to `help@findsomehelp.com` and `(719) 422-5010`. If you ever need to change them, update:
 
-1. [`public/index.html`](public/index.html):
-   - Replace `help@findsomehelp.com` with your real email address (appears in `data-contact-email`, the hero, contact card, and footer).
-   - Replace `+1 (555) 019-2834` and `+15550192834` with your real phone number.
-2. [`public/.well-known/security.txt`](public/.well-known/security.txt):
-   - Update `Contact: mailto:help@findsomehelp.com`.
+1. [`public/index.html`](public/index.html) (`data-contact-email`, `data-contact-phone`, `mailto:` / `tel:` links, and copy buttons)
+2. [`public/app.js`](public/app.js) (fallback contact defaults)
+3. [`public/.well-known/security.txt`](public/.well-known/security.txt) (`Contact:` field)
 
 ---
 

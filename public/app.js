@@ -221,7 +221,7 @@
 
     const btnLabel = submitBtn.querySelector('.btn-label');
     const contactEmail = document.body.dataset.contactEmail || 'help@findsomehelp.com';
-    const contactPhone = document.body.dataset.contactPhone || '+1 (555) 019-2834';
+    const contactPhone = document.body.dataset.contactPhone || '(719) 422-5010';
 
     function setLoading(loading) {
       submitBtn.disabled = loading;
