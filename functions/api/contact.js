@@ -169,6 +169,90 @@ async function sendViaResend(env, inquiry, fetchImpl) {
   }
 }
 
+export function escapeSlackMrkdwn(value) {
+  return String(value)
+    .replaceAll('&', '&amp;')
+    .replaceAll('<', '&lt;')
+    .replaceAll('>', '&gt;');
+}
+
+function chunkSlackMrkdwn(rawText, maxEscapedLen = 2800) {
+  const chunks = [];
+  let current = '';
+
+  for (const ch of String(rawText)) {
+    const escapedChar = escapeSlackMrkdwn(ch);
+    if (current.length + escapedChar.length > maxEscapedLen) {
+      chunks.push(current);
+      current = escapedChar;
+    } else {
+      current += escapedChar;
+    }
+  }
+
+  if (current.length > 0 || chunks.length === 0) {
+    chunks.push(current);
+  }
+  return chunks;
+}
+
+export function formatSlackPayload(inquiry) {
+  const urgencyBadges = {
+    urgent: 'URGENT (Active incident)',
+    priority: 'PRIORITY (Active SLA)',
+    standard: 'Standard'
+  };
+  const urgencyLabel = urgencyBadges[inquiry.urgency] || inquiry.urgency.toUpperCase();
+  const headerText =
+    inquiry.urgency === 'urgent'
+      ? `URGENT inquiry — findsomehelp.com (${inquiry.id})`
+      : `New inquiry — findsomehelp.com (${inquiry.id})`;
+
+  const messageChunks = chunkSlackMrkdwn(inquiry.message, 2800);
+
+  const blocks = [
+    {
+      type: 'header',
+      text: {
+        type: 'plain_text',
+        text: headerText.slice(0, 150),
+        emoji: false
+      }
+    },
+    {
+      type: 'section',
+      fields: [
+        { type: 'mrkdwn', text: `*Name*\n${escapeSlackMrkdwn(inquiry.name)}` },
+        { type: 'mrkdwn', text: `*Urgency*\n${escapeSlackMrkdwn(urgencyLabel)}` },
+        { type: 'mrkdwn', text: `*Email*\n${escapeSlackMrkdwn(inquiry.email)}` },
+        { type: 'mrkdwn', text: `*Phone*\n${escapeSlackMrkdwn(inquiry.phone || 'Not provided')}` },
+        { type: 'mrkdwn', text: `*Language / Stack*\n${escapeSlackMrkdwn(inquiry.stack || 'Not specified')}` },
+        { type: 'mrkdwn', text: `*Reference*\n\`${escapeSlackMrkdwn(inquiry.id)}\`` }
+      ]
+    },
+    { type: 'divider' },
+    ...messageChunks.map((chunk, idx) => ({
+      type: 'section',
+      text: {
+        type: 'mrkdwn',
+        text: idx === 0 ? `*Summary*\n${chunk}` : chunk
+      }
+    })),
+    {
+      type: 'context',
+      elements: [
+        {
+          type: 'mrkdwn',
+          text: `Received ${escapeSlackMrkdwn(inquiry.receivedAt)} via findsomehelp.com`
+        }
+      ]
+    }
+  ];
+
+  const fallbackText = escapeSlackMrkdwn(formatNotificationText(inquiry));
+  return { text: fallbackText, blocks };
+}
+
 async function sendViaWebhook(env, inquiry, fetchImpl) {
   let webhookUrl;
   try {
@@ -181,15 +265,18 @@ async function sendViaWebhook(env, inquiry, fetchImpl) {
     throw new Error('CONTACT_WEBHOOK_URL must use https');
   }
 
-  const text = formatNotificationText(inquiry);
+  const isSlack = webhookUrl.hostname === 'hooks.slack.com';
+  const bodyPayload = isSlack
+    ? formatSlackPayload(inquiry)
+    : (() => {
+        const text = formatNotificationText(inquiry);
+        return { text, content: text, inquiry };
+      })();
+
   const response = await fetchImpl(webhookUrl.toString(), {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
-    body: JSON.stringify({
-      text,
-      content: text,
-      inquiry
-    }),
+    body: JSON.stringify(bodyPayload),
     signal: typeof AbortSignal !== 'undefined' && AbortSignal.timeout ? AbortSignal.timeout(8000) : undefined
   });
 

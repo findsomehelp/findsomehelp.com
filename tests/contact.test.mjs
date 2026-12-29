@@ -4,6 +4,8 @@ import {
   onRequestPost,
   validatePayload,
   escapeHtml,
+  escapeSlackMrkdwn,
+  formatSlackPayload,
   buildSubject,
   formatNotificationHtml
 } from '../functions/api/contact.js';
@@ -226,4 +228,53 @@ test('onRequestPost delivers via HTTPS webhook and rejects HTTP webhook', async 
   assert.equal(webhookBody.inquiry.email, 'sam@company.com');
   assert.equal(typeof webhookBody.text, 'string');
   assert.equal(webhookBody.content, webhookBody.text);
+});
+
+test('onRequestPost sends escaped Slack Block Kit payload to hooks.slack.com', async () => {
+  const longMessage = '<!channel> Check <https://evil.test|spoof> & ' + 'X'.repeat(3200);
+  const request = makeJsonRequest({
+    name: 'Jordan <admin>',
+    email: 'jordan@acme.io',
+    phone: '(719) 555-0100',
+    stack: 'Go & Rust',
+    urgency: 'urgent',
+    message: longMessage
+  });
+
+  let slackBody = null;
+  const res = await onRequestPost({
+    request,
+    env: { CONTACT_WEBHOOK_URL: 'https://hooks.slack.com/example-test-hook' },
+    fetchImpl: async (_url, init) => {
+      slackBody = JSON.parse(init.body);
+      return new Response('ok', { status: 200 });
+    }
+  });
+
+  assert.equal(res.status, 200);
+  assert.deepEqual(Object.keys(slackBody).sort(), ['blocks', 'text']);
+  assert.equal(slackBody.text.includes('<!channel>'), false);
+  assert.equal(slackBody.text.includes('&lt;!channel&gt;'), true);
+
+  const summarySections = slackBody.blocks.filter(
+    (b) => b.type === 'section' && b.text && b.text.type === 'mrkdwn'
+  );
+  assert.equal(summarySections.length >= 2, true);
+  for (const section of summarySections) {
+    assert.equal(section.text.text.length <= 3000, true);
+    assert.equal(section.text.text.includes('<!channel>'), false);
+    assert.equal(section.text.text.includes('<https://evil.test'), false);
+  }
+  assert.equal(escapeSlackMrkdwn('a < b & c > d'), 'a &lt; b &amp; c &gt; d');
+  const sample = formatSlackPayload({
+    id: 'FSH-00001111',
+    name: 'Test',
+    email: 't@example.com',
+    phone: '',
+    stack: '',
+    urgency: 'standard',
+    message: 'Short message here.',
+    receivedAt: '2026-12-29T15:00:00.000Z'
+  });
+  assert.equal(sample.blocks[0].type, 'header');
 });
